@@ -19,8 +19,10 @@
 
   function documento() { var d = capturarEstado(); d.id = documentoEnEdicion; return d; }
   // Si el usuario ha dicho cuál de los repetidos es, el otro no participa en el cruce.
+  // La elección se guarda con la nota (cruce_elegidos) para que no vuelva a preguntar.
   function partesCruce() {
-    return S.partes.filter(function (p) { var e = S.elegidos[CRUCE.normRef(p.expediente)]; return !e || e === p.id; });
+    var el = Object.assign({}, cruceDoc.cruce_elegidos, S.elegidos);
+    return S.partes.filter(function (p) { var e = el[CRUCE.normRef(p.expediente)]; return !e || e === p.id; });
   }
   function calcular(d) { return CRUCE.cruzar({ nota: d, notas: getHistorial(), partes: partesCruce(), ignoradas: cruceDoc.cruce_ignoradas || [] }); }
 
@@ -67,6 +69,15 @@
     if (imp !== null) trozos.push(euros(imp));
     return '<b>' + eh(p.expediente) + '</b> <small>' + trozos.join(' · ') + '</small>';
   }
+  // Los repetidos suelen tener la misma dirección: el botón dice lo que los distingue.
+  function textoEleccion(p) {
+    var imp = CRUCE.importeParte(p), t = [];
+    if (p.cierre) t.push(p.cierre.motivo === 'anulado' ? 'anulado' : 'cerrado');
+    t.push(p.realizado_at ? 'terminado ' + fecha(p.realizado_at) : 'sin terminar');
+    if (imp !== null) t.push(euros(imp));
+    if (p.mes_factura) t.push('factura ' + nombreMes(p.mes_factura).toLowerCase());
+    return t.join(' · ');
+  }
   function datosBloque(b, extra) { return '<b>' + eh(b.refOriginal.trim()) + '</b> <small>' + [eh(b.dir), extra].filter(Boolean).join(' · ') + '</small>'; }
 
   function candidatos(d) { return CRUCE.candidatosRelleno({ nota: d, partes: partesCruce(), ignoradas: cruceDoc.cruce_ignoradas || [] }); }
@@ -89,7 +100,7 @@
       return fila(datosBloque(x.bloque, 'en partes pone <b>' + eh(x.parte.expediente) + '</b>'), boton('erratanota', 'Corregir la nota', { id: x.parte.id, ref: x.bloque.ref }) + boton('erratapartes', 'Corregir partes', { id: x.parte.id, ref: x.bloque.ref }));
     }), true);
     h += grupo('varios', 'Referencias con varios partes', r.varios.map(function (x) {
-      return fila(datosBloque(x.bloque, '¿cuál es?'), x.partes.map(function (p) { return boton('elegir', [p.direccion, p.poblacion].filter(Boolean).join(', ') || p.estado, { id: p.id, ref: x.bloque.ref }); }).join(''));
+      return fila(datosBloque(x.bloque, '¿cuál es?'), x.partes.map(function (p) { return boton('elegir', textoEleccion(p), { id: p.id, ref: x.bloque.ref }); }).join(''));
     }), true);
     var aOtroMes = r.enOtra.filter(function (x) { return mesOtraNota(r, x); });
     h += grupo('enOtra', 'Están en la nota de otro mes', r.enOtra.map(function (x) {
@@ -317,7 +328,7 @@
     var numero = documento().numero || '';
     CRUCE.bloquesDe(lineas).forEach(function (b) {
       if (!b.ref || antes[b.ref] === S.huella[b.ref]) return;
-      var e = CRUCE.emparejar(b.ref, partesCruce()), ls = CRUCE.lineasParaPartes(b);
+      var e = CRUCE.emparejar(b.ref, partesCruce(), CRUCE.mesDeNota(documento())), ls = CRUCE.lineasParaPartes(b);
       if (e.tipo === 'exacto' && ls.length && CRUCE.puedeRellenar(e.partes[0])) aPartes(e.partes[0], { lineas_realizadas: ls }, 'Líneas traídas de la nota ' + numero);
     });
   }
@@ -337,7 +348,11 @@
     if (q === 'entrar') return entrar(c);
     if (q === 'anadir') return anadir([b.dataset.id]);
     if (q === 'anadirTodos') return anadir(null);
-    if (q === 'elegir') { S.elegidos[b.dataset.ref] = b.dataset.id; return pintar(); }
+    if (q === 'elegir') {
+      S.elegidos[b.dataset.ref] = b.dataset.id;
+      cruceDoc.cruce_elegidos = Object.assign({}, cruceDoc.cruce_elegidos); cruceDoc.cruce_elegidos[b.dataset.ref] = b.dataset.id;
+      guardarEnHistorial(); return pintar();
+    }
     if (q === 'actualizar') { S.partes = null; S.error = null; return pintar(); }
     if (q === 'salir') { cliente().salir(); S.partes = null; S.error = null; return pintar(); }
     if (q === 'ignorar') { cruceDoc.cruce_ignoradas = (cruceDoc.cruce_ignoradas || []).concat([b.dataset.ref]); return pintar(); }

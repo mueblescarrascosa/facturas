@@ -87,13 +87,17 @@
     return null;
   };
 
-  CRUCE.emparejar = function (ref, partes) {
+  // Con varios partes de la misma referencia (repetidos), si solo uno es del mes de la nota, es ese.
+  CRUCE.emparejar = function (ref, partes, mes) {
     var r = CRUCE.normRef(ref);
     if (!r) return { tipo: 'ninguno', partes: [] };
     var vivos = lista(partes).filter(function (p) { return !p.borrado_at; });
     var exactos = vivos.filter(function (p) { return CRUCE.normRef(p.expediente) === r; });
     if (exactos.length === 1) return { tipo: 'exacto', partes: exactos };
-    if (exactos.length > 1) return { tipo: 'varios', partes: exactos };
+    if (exactos.length > 1) {
+      var delMes = mes ? exactos.filter(function (p) { return CRUCE.esFacturable(p) && CRUCE.mesEfectivo(p) === mes; }) : [];
+      return delMes.length === 1 ? { tipo: 'exacto', partes: delMes } : { tipo: 'varios', partes: exactos };
+    }
     var casi = vivos.filter(function (p) { return CRUCE.casiIgual(p.expediente, r); });
     return casi.length ? { tipo: 'errata', partes: casi } : { tipo: 'ninguno', partes: [] };
   };
@@ -118,14 +122,14 @@
     lista(o.notas).forEach(function (n) {
       if (n === nota || (n.id !== undefined && n.id !== null && n.id === nota.id) || !CRUCE.esNotaMultibett(n)) return;
       bloquesConRef(n).forEach(function (b) {
-        var e = CRUCE.emparejar(b.ref, partes);
+        var e = CRUCE.emparejar(b.ref, partes, CRUCE.mesDeNota(n));
         e.partes.forEach(function (p) { if (!enOtras[p.id]) enOtras[p.id] = { nota: n, bloque: b }; });
       });
     });
 
     bloquesConRef(nota).forEach(function (b) {
       if (ign[b.ref]) return;
-      var e = CRUCE.emparejar(b.ref, partes), p = e.partes[0];
+      var e = CRUCE.emparejar(b.ref, partes, mes), p = e.partes[0];
       e.partes.forEach(function (x) { enEsta[x.id] = 1; });
       if (e.tipo === 'ninguno') { r.noExisten.push({ bloque: b }); return; }
       if (e.tipo === 'errata') { r.erratas.push({ bloque: b, parte: p, partes: e.partes }); return; }
@@ -267,7 +271,7 @@
     var ign = {}; lista(o.ignoradas).forEach(function (x) { ign[CRUCE.normRef(x)] = 1; });
     var out = [];
     bloquesConRef(o.nota).forEach(function (b) {
-      var e = CRUCE.emparejar(b.ref, o.partes), p = e.partes[0];
+      var e = CRUCE.emparejar(b.ref, o.partes, CRUCE.mesDeNota(o.nota)), p = e.partes[0];
       if (ign[b.ref] || e.tipo !== 'exacto' || !b.base || !CRUCE.esFacturable(p) || !CRUCE.puedeRellenar(p)) return;
       out.push({ parte: p, bloque: b, lineas: CRUCE.lineasParaPartes(b) });
     });
