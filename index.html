@@ -1431,7 +1431,7 @@
 </div>
 
 <script>
-const APP_VERSION = 'v5.45';
+const APP_VERSION = 'v5.46';
 // Nombre que se muestra cuando la cuenta aún no ha configurado el de su empresa
 const NOMBRE_EMPRESA_GENERICO = 'Tu empresa';
 const LEGAL_DEFAULT = 'De acuerdo con la Ley Orgánica 3/2018 de Protección de Datos Personales, le informamos de que los datos facilitados serán incorporados a un fichero titularidad de la empresa emisora de este documento. Podrá ejercitar sus derechos de acceso, rectificación, supresión y portabilidad dirigiéndose a su domicilio.';
@@ -2734,6 +2734,7 @@ function saveHistorial(h){localStorage.setItem(STORAGE_KEY,JSON.stringify(h));ac
 function actualizarBadge(){const h=getHistorial(),b=document.getElementById('histBadge');b.style.display=h.length?'':'none';b.textContent=h.length;}
 
 function capturarEstado(){
+  rellenarLineasSoloCodigo(lineas);
   const t=calcTotales(), c=getConfig();
   return {
     id:Date.now(), guardadoEn:new Date().toISOString(), tipo:tipoActual, estado:estadoActual,
@@ -2820,6 +2821,7 @@ function cargarEstado(estado){
   syncIvaQuick(parseFloat(estado.iva_pct||21));
   lineas=(estado.lineas||[]).map(l=>({...l}));
   lineasId=lineas.length?Math.max(...lineas.map(l=>l.id))+1:0;
+  const rellenas = rellenarLineasSoloCodigo(lineas);
   imagenes = (estado.imagenes||[]).map(x=>({...x}));
   imgIdCounter = imagenes.length ? Math.max(...imagenes.map(x=>x.id))+1 : 0;
   renderImagenes();
@@ -2829,7 +2831,7 @@ function cargarEstado(estado){
   actualizarBotonGuardar();
   renderAccesoRapido();
   if (window.CRUCE_PANEL) CRUCE_PANEL.alCargar();
-  mostrarToast('Documento cargado — puedes editarlo y actualizar');
+  mostrarToast(rellenas ? `Documento cargado — ${rellenas} línea${rellenas>1?'s':''} con solo código rellenada${rellenas>1?'s':''} con la tarifa: revisa y guarda` : 'Documento cargado — puedes editarlo y actualizar');
 }
 let documentoEnEdicion = null;
 let cruceDoc = {}; // datos del cruce con partes que viajan dentro de la nota (cruce-partes-panel.js)
@@ -5500,6 +5502,20 @@ function autocompletarPorCodigo(lineaId, codigo) {
     renderLineas();
     actualizarTotales();
   }
+}
+
+// Líneas que se quedaron solo con el código (p. ej. se guardó sin salir de la casilla):
+// si el código es de la tarifa y no tienen ni descripción ni precio, se rellenan.
+function rellenarLineasSoloCodigo(ls) {
+  let n = 0;
+  (ls || []).forEach(l => {
+    const cod = (l.cod || '').trim().toLowerCase();
+    if (!cod || (l.desc || '').trim() || String(l.precio || '').trim()) return;
+    const art = (articulos || []).find(a => (a.cod || '').trim().toLowerCase() === cod);
+    if (!art || !art.desc) return;
+    l.desc = art.desc; l.precio = art.precio || ''; if (!l.cant) l.cant = '1'; n++;
+  });
+  return n;
 }
 
 
