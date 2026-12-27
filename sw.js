@@ -1,11 +1,11 @@
 // Service worker de Facturación: deja instalar la app y abrirla sin cobertura.
 // La página y sus archivos: primero la red (así siempre llega la última versión) y, sin conexión, la copia guardada.
-// Las tipografías y la librería de PDF (cdnjs): de la copia guardada, que se refresca por detrás.
+// Las tipografías y las librerías de PDF (cdnjs) y Excel (sheetjs): de la copia guardada, que se refresca por detrás.
 // Supabase y WhatsApp no se tocan: van siempre a la red.
 // Al actualizarse solo borra sus cachés (facturas-*): en la misma web hay otras apps con las suyas.
-const CACHE = 'facturas-v11';
+const CACHE = 'facturas-v12';
 const APP = ['./', './index.html', './cruce-partes.js', './cruce-partes-panel.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
-const LIBS = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)\//;
+const LIBS = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com|cdn\.sheetjs\.com)\//;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(APP)).catch(() => null).then(() => self.skipWaiting()));
