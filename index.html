@@ -2,6 +2,9 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<!-- Solo se carga código de aquí y de los CDN de las librerías, y solo se mandan datos a Supabase -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net; connect-src 'self' data: blob: https://ezbzllaowdcouwtretdg.supabase.co https://kseyndjbmkaflpoqitsj.supabase.co wss://ezbzllaowdcouwtretdg.supabase.co https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Muebles Carrascosa · Documentos</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -661,6 +664,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </style>
 </head>
 <body>
+<script src="pin.js" data-app="facturas" data-nombre="Facturas" data-sesion="mc_supa_session" data-supa="https://ezbzllaowdcouwtretdg.supabase.co" data-anon="sb_publishable_JJZfWMU1LL8oXEgkmoZHvw_qv-SEYZh"></script>
 
 <!-- PANTALLA DE LOGIN (sincronización en la nube) -->
 <div id="loginOverlay" style="display:none;position:fixed;inset:0;z-index:10000;background:var(--navy);align-items:center;justify-content:center;padding:20px">
@@ -915,23 +919,25 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
     <hr class="divider">
 
     <div>
-      <div class="section-label">PIN de acceso</div>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">Protege la aplicación con un PIN de 4 dígitos. Si lo olvidas, puedes borrarlo desde aquí.</div>
-      <div class="fields-grid">
-        <div class="field-group">
-          <label>PIN nuevo (4 dígitos)</label>
-          <input type="password" id="cfg_pin_nuevo" placeholder="••••" maxlength="4" pattern="[0-9]{4}" inputmode="numeric">
-        </div>
-        <div class="field-group">
-          <label>Confirmar PIN</label>
-          <input type="password" id="cfg_pin_confirm" placeholder="••••" maxlength="4" pattern="[0-9]{4}" inputmode="numeric">
-        </div>
-      </div>
-      <div style="margin-top:8px;display:flex;gap:8px">
-        <button class="btn-action-sm btn-green-sm" onclick="guardarPIN()">Establecer PIN</button>
-        <button class="btn-action-sm" style="background:#FEE2E2;color:#DC2626" onclick="borrarPIN()">Borrar PIN</button>
+      <div class="section-label">PIN y contraseña</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">Con el PIN abres la app en este dispositivo sin poner la contraseña. Es el mismo en todas las apps de Muebles Carrascosa. Si lo olvidas, entras con la contraseña y creas otro.</div>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-action-sm btn-green-sm" onclick="guardarPIN()">Crear o cambiar PIN</button>
+        <button class="btn-action-sm" style="background:#FEE2E2;color:#DC2626" onclick="borrarPIN()">Quitar PIN</button>
       </div>
       <div id="pinConfigMsg" style="font-size:11px;margin-top:6px;min-height:16px"></div>
+      <div class="fields-grid" style="margin-top:10px">
+        <div class="field-group">
+          <label>Contraseña nueva</label>
+          <input type="password" id="cfg_clave_nueva" autocomplete="new-password" placeholder="Mínimo 8">
+        </div>
+        <div class="field-group">
+          <label>Repite la contraseña</label>
+          <input type="password" id="cfg_clave_repite" autocomplete="new-password">
+        </div>
+      </div>
+      <div style="margin-top:8px"><button class="btn-action-sm btn-green-sm" onclick="cambiarClaveNube()">Cambiar contraseña</button></div>
+      <div id="claveConfigMsg" style="font-size:11px;margin-top:6px;min-height:16px"></div>
     </div>
 
     <hr class="divider">
@@ -1447,7 +1453,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </div>
 
 <script>
-const APP_VERSION = 'v5.47';
+const APP_VERSION = 'v5.48';
 // Nombre que se muestra cuando la cuenta aún no ha configurado el de su empresa
 const NOMBRE_EMPRESA_GENERICO = 'Tu empresa';
 const LEGAL_DEFAULT = 'De acuerdo con la Ley Orgánica 3/2018 de Protección de Datos Personales, le informamos de que los datos facilitados serán incorporados a un fichero titularidad de la empresa emisora de este documento. Podrá ejercitar sus derechos de acceso, rectificación, supresión y portabilidad dirigiéndose a su domicilio.';
@@ -1904,7 +1910,7 @@ document.addEventListener('DOMContentLoaded', () => {
   actualizarPreview();
   actualizarBadge();
   sugerirNumero();
-  initPin();
+  // El PIN lo lleva pin.js (mismo PIN en todas las apps)
   // Iniciar sincronización con la nube (login si hace falta)
   iniciarSupabase();
   // Restaurar el modo aseguradora si estaba activo
@@ -4280,24 +4286,30 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Backspace') pinDel();
 });
 
-function guardarPIN() {
-  const nuevo = document.getElementById('cfg_pin_nuevo').value;
-  const confirm = document.getElementById('cfg_pin_confirm').value;
-  const msg = document.getElementById('pinConfigMsg');
-  if (!/^[0-9]{4}$/.test(nuevo)) { msg.style.color='#DC2626'; msg.textContent='El PIN debe ser exactamente 4 dígitos numéricos.'; return; }
-  if (nuevo !== confirm) { msg.style.color='#DC2626'; msg.textContent='Los PINs no coinciden.'; return; }
-  localStorage.setItem(PIN_KEY_STORE, nuevo);
-  document.getElementById('cfg_pin_nuevo').value = '';
-  document.getElementById('cfg_pin_confirm').value = '';
-  msg.style.color='#2E7D6B'; msg.textContent='✓ PIN establecido correctamente.';
-  setTimeout(()=>msg.textContent='', 3000);
-}
+function guardarPIN() { if (window.PinApp) PinApp.cambiar(); }
 function borrarPIN() {
-  if (!confirm('¿Eliminar el PIN de acceso? La aplicación quedará sin protección.')) return;
-  localStorage.removeItem(PIN_KEY_STORE);
   const msg = document.getElementById('pinConfigMsg');
-  msg.style.color='#2E7D6B'; msg.textContent='PIN eliminado.';
+  if (!window.PinApp || !PinApp.tienePin()) { msg.style.color='#2E7D6B'; msg.textContent='No hay PIN puesto.'; return; }
+  if (!confirm('¿Quitar el PIN de este dispositivo? Se quita en todas las apps de Muebles Carrascosa de este dispositivo.')) return;
+  PinApp.quitar();
+  msg.style.color='#2E7D6B'; msg.textContent='PIN quitado.';
   setTimeout(()=>msg.textContent='', 2000);
+}
+// Cambiar la contraseña de la cuenta (es la misma cuenta que Libreta y Lotería)
+async function cambiarClaveNube() {
+  const a = document.getElementById('cfg_clave_nueva'), b = document.getElementById('cfg_clave_repite'), msg = document.getElementById('claveConfigMsg');
+  const mal = t => { msg.style.color='#DC2626'; msg.textContent=t; };
+  if (!supaSesionActiva()) return mal('Primero entra en la nube.');
+  if (a.value.length < 8) return mal('Pon al menos 8 letras o números.');
+  if (a.value !== b.value) return mal('No coinciden.');
+  msg.style.color=''; msg.textContent='Guardando…';
+  try {
+    const r = await fetch(SUPA_URL + '/auth/v1/user', { method: 'PUT', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json', Authorization: 'Bearer ' + SUPA_TOKEN }, body: JSON.stringify({ password: a.value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return mal(/same/i.test(d.msg || d.message || '') ? 'Es la misma contraseña que ya tenías.' : 'No se ha podido cambiar: ' + (d.msg || d.message || d.error_description || ('error ' + r.status)));
+    a.value = b.value = '';
+    msg.style.color='#2E7D6B'; msg.textContent='✓ Contraseña cambiada. Vale también para Libreta y Lotería.';
+  } catch (e) { mal('No hay conexión a internet.'); }
 }
 
 // ── CONVERTIR A FACTURA ───────────────────────────────────────────────────────

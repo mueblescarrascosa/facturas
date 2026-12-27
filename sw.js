@@ -4,8 +4,8 @@
 // Las tipografías y las librerías de PDF (cdnjs) y Excel (sheetjs): de la copia guardada, que se refresca por detrás.
 // Supabase y WhatsApp no se tocan: van siempre a la red.
 // Al actualizarse solo borra sus cachés (facturas-*): en la misma web hay otras apps con las suyas.
-const CACHE = 'facturas-v12';
-const APP = ['./', './index.html', './cruce-partes.js', './cruce-partes-panel.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'facturas-v13';
+const APP = ['./', './index.html', './pin.js', './cruce-partes.js', './cruce-partes-panel.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const LIBS = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com|cdn\.sheetjs\.com)\//;
 
 self.addEventListener('install', e => {
