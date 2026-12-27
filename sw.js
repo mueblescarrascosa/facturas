@@ -1,5 +1,6 @@
 // Service worker de Facturación: deja instalar la app y abrirla sin cobertura.
-// La página y sus archivos: primero la red (así siempre llega la última versión) y, sin conexión, la copia guardada.
+// La página y sus archivos: primero la copia guardada (abre al instante) y por detrás se pregunta al servidor;
+// si algo cambió se guarda y se avisa a la app («Actualización lista · toca para recargar»).
 // Las tipografías y las librerías de PDF (cdnjs) y Excel (sheetjs): de la copia guardada, que se refresca por detrás.
 // Supabase y WhatsApp no se tocan: van siempre a la red.
 // Al actualizarse solo borra sus cachés (facturas-*): en la misma web hay otras apps con las suyas.
@@ -19,8 +20,19 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) {
-    e.respondWith(fetch(req).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(k => k.put(req, c)); } return r; })
-      .catch(() => caches.match(req).then(r => r || caches.match('./index.html'))));
+    const nav = req.mode === 'navigate';
+    e.respondWith(caches.open(CACHE).then(async c => {
+      const guardada = await c.match(req, { ignoreSearch: nav });
+      const red = (nav ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req, { cache: 'no-cache' })).then(async r => {
+        if (r.ok) {
+          await c.put(req, r.clone());
+          if (guardada && distinta(guardada, r)) await avisarVersion();
+        }
+        return r;
+      });
+      if (guardada) { e.waitUntil(red.catch(() => {})); return guardada; }
+      return red.catch(() => caches.match(req).then(r => r || caches.match('./index.html')));
+    }));
     return;
   }
   if (LIBS.test(req.url)) {
@@ -31,3 +43,15 @@ self.addEventListener('fetch', e => {
     }));
   }
 });
+
+// ¿El archivo del servidor es otro que el guardado? (GitHub Pages manda ETag y Last-Modified)
+function distinta(vieja, nueva) {
+  const a = vieja.headers.get('etag'), b = nueva.headers.get('etag');
+  if (a && b) return a !== b;
+  const c = vieja.headers.get('last-modified'), d = nueva.headers.get('last-modified');
+  return !!(c && d && c !== d);
+}
+
+async function avisarVersion() {
+  for (const cl of await self.clients.matchAll({ type: 'window' })) cl.postMessage({ tipo: 'actualizacion' });
+}
