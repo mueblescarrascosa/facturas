@@ -1457,7 +1457,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </div>
 
 <script>
-const APP_VERSION = 'v5.51';
+const APP_VERSION = 'v5.52';
 // Nombre que se muestra cuando la cuenta aún no ha configurado el de su empresa
 const NOMBRE_EMPRESA_GENERICO = 'Tu empresa';
 const LEGAL_DEFAULT = 'De acuerdo con la Ley Orgánica 3/2018 de Protección de Datos Personales, le informamos de que los datos facilitados serán incorporados a un fichero titularidad de la empresa emisora de este documento. Podrá ejercitar sus derechos de acceso, rectificación, supresión y portabilidad dirigiéndose a su domicilio.';
@@ -1473,7 +1473,14 @@ const CONFIG_KEY   = 'mc_config_v1';
 const SUPA_URL = "https://kseyndjbmkaflpoqitsj.supabase.co";
 const SUPA_KEY = "sb_publishable_CbwajQX7DgAoK3fV6GVU5g_18CWeqMG";
 // La sesión de la base anterior ya no vale: se olvida una vez y se pide entrar con la cuenta del trabajo
-try { if (localStorage.getItem('mc_base') !== 'trabajo') { localStorage.removeItem('mc_supa_session'); localStorage.setItem('mc_base', 'trabajo'); } } catch(e) {}
+// No se fía de la marca «mc_base»: la comparte Cocinas (misma web). Se mira de qué base es la sesión guardada,
+// y la cuenta apuntada de la base anterior pasa a la nueva (es la misma persona), sin vaciar nada.
+try {
+  if (localStorage.getItem('mc_supa_uid') === '73bc0972-cb31-40f5-aeba-c097bd335b78') localStorage.setItem('mc_supa_uid', '0104be03-6b25-4a38-9199-75735e01076a');
+  const sv = (JSON.parse(localStorage.getItem('mc_supa_session') || 'null') || {}).access_token;
+  if (sv && /ezbzllaowdcouwtretdg/.test(atob(sv.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))) localStorage.removeItem('mc_supa_session');
+  localStorage.setItem('mc_base', 'trabajo');
+} catch(e) {}
 const SUPA_TABLA = "facturas"; // tabla propia de esta app
 let SUPA_TOKEN = null, SUPA_REFRESH = null, SUPA_OK = false;
 
