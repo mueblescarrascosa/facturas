@@ -303,6 +303,26 @@
     var url = o.url, clave = o.clave, red = o.fetch, st = o.storage, ses = null;
     try { ses = JSON.parse(st.getItem(CLAVE_SESION) || 'null'); } catch (e) { ses = null; }
 
+    // Código en el móvil (2FA) de la cuenta de partes: tras la contraseña puede faltar el código de 6 cifras
+    var pendiente = null, comprobado2fa = false;
+    function factor2fa(u) { return ((u && u.factors) || []).filter(function (x) { return x.status === 'verified' && x.factor_type === 'totp'; })[0]; }
+    function aal(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).aal || 'aal1'; } catch (e) { return 'aal1'; } }
+    function verificar2fa(p, codigo) {
+      var h = { apikey: clave, Authorization: 'Bearer ' + p.token, 'Content-Type': 'application/json' };
+      return red(url + '/auth/v1/factors/' + p.factor + '/challenge', { method: 'POST', headers: h, body: '{}' })
+        .then(function (r) { return r.json(); })
+        .then(function (c) {
+          if (!c || !c.id) return { ok: false, necesitaCodigo: true, error: 'No se ha podido pedir el código. Inténtalo otra vez.' };
+          return red(url + '/auth/v1/factors/' + p.factor + '/verify', { method: 'POST', headers: h, body: JSON.stringify({ challenge_id: c.id, code: codigo }) })
+            .then(function (r) { return r.json().then(function (d) { return r.ok && d.access_token ? { ok: true, d: d } : { ok: false, necesitaCodigo: true, error: 'Código incorrecto o caducado. Espera al siguiente.' }; }); });
+        });
+    }
+    // Una sesión de antes de activar el 2FA ya no ve los partes: se olvida y se vuelve a entrar con el código
+    function revisar2fa() {
+      if (comprobado2fa || !ses || aal(ses.access_token) === 'aal2') { comprobado2fa = true; return Promise.resolve(); }
+      return red(url + '/auth/v1/user', { headers: cabeceras() }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (u) { comprobado2fa = true; if (u && factor2fa(u)) { olvidar(); throw fallo('sin_sesion'); } }, function (e) { if (e && e.codigo) throw e; });
+    }
     function guardar(d) { ses = { access_token: d.access_token, refresh_token: d.refresh_token, user_id: d.user ? d.user.id : (ses && ses.user_id) }; st.setItem(CLAVE_SESION, JSON.stringify(ses)); }
     function olvidar() { ses = null; st.removeItem(CLAVE_SESION); }
     function cabeceras() { return { apikey: clave, Authorization: 'Bearer ' + ses.access_token, 'Content-Type': 'application/json' }; }
@@ -314,6 +334,7 @@
     // Una petición a la API con su sesión; si ha caducado, renueva y reintenta una sola vez.
     function pedir(ruta, op, reintento) {
       if (!ses) return Promise.reject(fallo('sin_sesion'));
+      if (!comprobado2fa) return revisar2fa().then(function () { return pedir(ruta, op, reintento); });
       return red(url + ruta, Object.assign({}, op, { headers: Object.assign(cabeceras(), (op && op.headers) || {}) }))
         .catch(function () { throw fallo('red'); })
         .then(function (r) {
@@ -342,17 +363,25 @@
         return pedir('/rest/v1/partes?select=' + COLUMNAS, { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(fila) }).then(function (filas) { return filas[0]; });
       },
       salir: olvidar,
-      entrar: function (email, password) {
-        return red(url + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: clave, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: password }) })
+      entrar: function (email, password, codigo) {
+        var paso = (pendiente && codigo) ? verificar2fa(pendiente, codigo) : red(url + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: clave, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: password }) })
           .then(function (r) {
             return r.json().then(function (d) {
               if (!r.ok || !d.access_token) return { ok: false, error: d.error_description || d.msg || 'Correo o contraseña incorrectos' };
-              guardar(d);
-              return pedir('/rest/v1/miembros?select=solo_lectura,es_admin&user_id=eq.' + encodeURIComponent(d.user.id)).then(function (filas) {
-                if (filas[0] && !filas[0].solo_lectura) return { ok: true };
-                olvidar();
-                return { ok: false, error: 'Hace falta la cuenta de administrador de la app de partes' };
-              });
+              var f = factor2fa(d.user);
+              if (f) { pendiente = { token: d.access_token, factor: f.id }; return { ok: false, necesitaCodigo: true, error: 'Escribe el código de 6 cifras de tu app de autenticación.' }; }
+              return { ok: true, d: d };
+            });
+          });
+        return paso
+          .then(function (x) {
+            if (!x.ok) return x;
+            var d = x.d; pendiente = null; comprobado2fa = true;
+            guardar(d);
+            return pedir('/rest/v1/miembros?select=solo_lectura,es_admin&user_id=eq.' + encodeURIComponent(d.user.id)).then(function (filas) {
+              if (filas[0] && !filas[0].solo_lectura) return { ok: true };
+              olvidar();
+              return { ok: false, error: 'Hace falta la cuenta de administrador de la app de partes' };
             });
           })
           .catch(function () { olvidar(); return { ok: false, error: 'No hay conexión a internet' }; });

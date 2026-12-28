@@ -145,7 +145,9 @@
     if (!cliente().haySesion()) {
       c.innerHTML = abre + cab + '</div>' + (S.error === 'sin_sesion' ? '<div class="cr-aviso">La sesión ha caducado.</div>' : '')
         + (S.aviso ? '<div class="cr-aviso">' + eh(S.aviso) + '</div>' : '<div class="cr-aviso">Entra con tu cuenta de administrador de la app de partes.</div>')
-        + '<div class="cr-form"><input data-cruce="email" type="email" placeholder="Correo" autocomplete="username"><input data-cruce="pass" type="password" placeholder="Contraseña" autocomplete="current-password">'
+        + (S.pideCodigo
+          ? '<div class="cr-form"><input data-cruce="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Código de 6 cifras">'
+          : '<div class="cr-form"><input data-cruce="email" type="email" placeholder="Correo" autocomplete="username"><input data-cruce="pass" type="password" placeholder="Contraseña" autocomplete="current-password">')
         + boton('entrar', 'Entrar', {}, true) + '</div>' + cierra;
       return;
     }
@@ -334,11 +336,19 @@
   }
 
   function entrar(c) {
+    var cod = c.querySelector('[data-cruce="codigo"]');
+    if (cod) {
+      var k = cod.value.replace(/\D/g, ''); if (k.length !== 6) return;
+      S.aviso = 'Comprobando…';
+      return cliente().entrar('', '', k).then(function (r) {
+        S.pideCodigo = !r.ok && !!r.necesitaCodigo; S.aviso = r.ok ? '' : r.error; S.error = null; S.partes = null; pintar();
+      });
+    }
     var email = c.querySelector('[data-cruce="email"]').value.trim(), pass = c.querySelector('[data-cruce="pass"]').value;
     if (!email || !pass) return;
     S.aviso = 'Comprobando…';
     cliente().entrar(email, pass).then(function (r) {
-      S.aviso = r.ok ? '' : r.error; S.error = null; S.partes = null; pintar();
+      S.pideCodigo = !r.ok && !!r.necesitaCodigo; S.aviso = r.ok ? '' : r.error; S.error = null; S.partes = null; pintar();
     });
   }
 
@@ -405,7 +415,7 @@
       if (ev.target.value) cruceDoc.mes_factura = ev.target.value; else delete cruceDoc.mes_factura;
       pintar();
     });
-    c.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target.dataset.cruce === 'pass') { ev.preventDefault(); entrar(c); } });
+    c.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && (ev.target.dataset.cruce === 'pass' || ev.target.dataset.cruce === 'codigo')) { ev.preventDefault(); entrar(c); } });
     document.addEventListener('change', alCambiarDocumento);
     setTimeout(pintar, 0);
   });

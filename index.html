@@ -664,7 +664,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </style>
 </head>
 <body>
-<script src="pin.js" data-app="facturas" data-nombre="Facturas" data-sesion="mc_supa_session" data-supa="https://ezbzllaowdcouwtretdg.supabase.co" data-anon="sb_publishable_JJZfWMU1LL8oXEgkmoZHvw_qv-SEYZh"></script>
+<script src="pin.js" data-app="facturas" data-nombre="Facturas" data-sesion="mc_supa_session|mc_modo_local" data-supa="https://ezbzllaowdcouwtretdg.supabase.co" data-anon="sb_publishable_JJZfWMU1LL8oXEgkmoZHvw_qv-SEYZh"></script>
 
 <!-- PANTALLA DE LOGIN (sincronización en la nube) -->
 <div id="loginOverlay" style="display:none;position:fixed;inset:0;z-index:10000;background:var(--navy);align-items:center;justify-content:center;padding:20px">
@@ -929,7 +929,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
       <div class="fields-grid" style="margin-top:10px">
         <div class="field-group">
           <label>Contraseña nueva</label>
-          <input type="password" id="cfg_clave_nueva" autocomplete="new-password" placeholder="Mínimo 8">
+          <input type="password" id="cfg_clave_nueva" autocomplete="new-password" placeholder="Mínimo 10">
         </div>
         <div class="field-group">
           <label>Repite la contraseña</label>
@@ -938,6 +938,9 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
       </div>
       <div style="margin-top:8px"><button class="btn-action-sm btn-green-sm" onclick="cambiarClaveNube()">Cambiar contraseña</button></div>
       <div id="claveConfigMsg" style="font-size:11px;margin-top:6px;min-height:16px"></div>
+      <div class="section-label" style="margin-top:14px">Código en el móvil (2FA)</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Además de la contraseña, al entrar en un dispositivo nuevo se pide un código de 6 cifras de una app como Google Authenticator. Aunque alguien sepa tu contraseña, sin tu móvil no ve las facturas.</div>
+      <div id="caja2fa"><button class="btn-action-sm btn-green-sm" onclick="panel2fa()">Ver o activar</button></div>
     </div>
 
     <hr class="divider">
@@ -1453,7 +1456,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </div>
 
 <script>
-const APP_VERSION = 'v5.48';
+const APP_VERSION = 'v5.49';
 // Nombre que se muestra cuando la cuenta aún no ha configurado el de su empresa
 const NOMBRE_EMPRESA_GENERICO = 'Tu empresa';
 const LEGAL_DEFAULT = 'De acuerdo con la Ley Orgánica 3/2018 de Protección de Datos Personales, le informamos de que los datos facilitados serán incorporados a un fichero titularidad de la empresa emisora de este documento. Podrá ejercitar sus derechos de acceso, rectificación, supresión y portabilidad dirigiéndose a su domicilio.';
@@ -1568,17 +1571,54 @@ function _supaHeaders() {
 }
 
 // ── LOGIN ─────────────────────────────────────────────────────────────────────
-async function supaLogin(email, password) {
+// Código en el móvil (2FA): tras la contraseña, si la cuenta lo tiene activado, falta el código de 6 cifras.
+// Supabase no deja leer ni escribir la tabla facturas sin él (política facturas_2fa).
+let _loginPendiente = null;   // { token, factor } a falta del código
+const _factor2fa = u => ((u && u.factors) || []).find(x => x.status === 'verified' && x.factor_type === 'totp');
+function _aalDeToken(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).aal || 'aal1'; } catch(e) { return 'aal1'; } }
+async function _verificarCodigo2fa(token, factor, codigo) {
+  const h = { apikey: SUPA_KEY, 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+  const c = await fetch(SUPA_URL + '/auth/v1/factors/' + factor + '/challenge', { method: 'POST', headers: h, body: '{}' });
+  const cj = await c.json().catch(() => ({}));
+  if (!c.ok || !cj.id) return { ok: false, error: 'No se ha podido pedir el código. Inténtalo otra vez.' };
+  const v = await fetch(SUPA_URL + '/auth/v1/factors/' + factor + '/verify', { method: 'POST', headers: h, body: JSON.stringify({ challenge_id: cj.id, code: codigo }) });
+  const vj = await v.json().catch(() => ({}));
+  if (!v.ok || !vj.access_token) return { ok: false, error: 'Código incorrecto o caducado. Espera al siguiente y prueba otra vez.' };
+  return { ok: true, sesion: vj };
+}
+// ¿La sesión guardada necesita todavía el código? (2FA activado en otro dispositivo después de entrar aquí)
+async function supaFaltaCodigo() {
+  if (!SUPA_TOKEN || _aalDeToken(SUPA_TOKEN) === 'aal2') return false;
   try {
-    const resp = await fetch(SUPA_URL + '/auth/v1/token?grant_type=password', {
-      method: 'POST',
-      headers: { 'apikey': SUPA_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const data = await resp.json();
-    if (!resp.ok || !data.access_token) {
-      return { ok: false, error: data.error_description || data.msg || 'Email o contraseña incorrectos' };
+    const r = await fetch(SUPA_URL + '/auth/v1/user', { headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_TOKEN } });
+    if (!r.ok) return false;
+    const f = _factor2fa(await r.json());
+    if (!f) return false;
+    _loginPendiente = { token: SUPA_TOKEN, factor: f.id };
+    return true;
+  } catch(e) { return false; }
+}
+async function supaLogin(email, password, codigo) {
+  try {
+    let data;
+    if (_loginPendiente && codigo) {
+      const r = await _verificarCodigo2fa(_loginPendiente.token, _loginPendiente.factor, codigo);
+      if (!r.ok) return { ok: false, necesitaCodigo: true, error: r.error };
+      data = r.sesion;
+    } else {
+      const resp = await fetch(SUPA_URL + '/auth/v1/token?grant_type=password', {
+        method: 'POST',
+        headers: { 'apikey': SUPA_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      data = await resp.json();
+      if (!resp.ok || !data.access_token) {
+        return { ok: false, error: data.error_description || data.msg || 'Email o contraseña incorrectos' };
+      }
+      const f = _factor2fa(data.user);
+      if (f) { _loginPendiente = { token: data.access_token, factor: f.id }; return { ok: false, necesitaCodigo: true, error: 'Escribe el código de 6 cifras de tu app de autenticación.' }; }
     }
+    _loginPendiente = null;
     SUPA_TOKEN = data.access_token; SUPA_REFRESH = data.refresh_token;
     localStorage.setItem('mc_supa_session', JSON.stringify({
       access_token: data.access_token, refresh_token: data.refresh_token
@@ -1804,9 +1844,13 @@ async function hacerLogin() {
   const pass = document.getElementById('loginPassword').value;
   const errEl = document.getElementById('loginError');
   const btn = document.getElementById('loginBtn');
-  if (!email || !pass) { errEl.textContent = 'Escribe tu correo y contraseña.'; return; }
+  const codEl = document.getElementById('loginCodigo');
+  const codigo = codEl ? codEl.value.replace(/\D/g, '') : '';
+  if (_loginPendiente && codEl) { if (codigo.length !== 6) { errEl.textContent = 'Escribe el código de 6 cifras.'; return; } }
+  else if (!email || !pass) { errEl.textContent = 'Escribe tu correo y contraseña.'; return; }
   btn.textContent = 'Entrando...'; btn.disabled = true; errEl.textContent = '';
-  const res = await supaLogin(email, pass);
+  const res = await supaLogin(email, pass, codigo);
+  if (res.necesitaCodigo) { pedirCodigoLogin(res.error); btn.textContent = 'Entrar'; btn.disabled = false; return; }
   if (res.ok) {
     const uid = _uidDeToken(SUPA_TOKEN), uidPrevio = localStorage.getItem(UID_KEY);
     if (uid && uidPrevio && uid !== uidPrevio && _hayDatosLocales()) {
@@ -1838,6 +1882,23 @@ async function hacerLogin() {
   }
 }
 
+// Pone en la pantalla de acceso el campo del código de 6 cifras
+function pedirCodigoLogin(texto) {
+  const errEl = document.getElementById('loginError');
+  let cod = document.getElementById('loginCodigo');
+  if (!cod) {
+    const l = document.createElement('label'); l.textContent = 'Código de tu app de autenticación';
+    l.style.cssText = 'display:block;margin-top:10px';
+    cod = document.createElement('input');
+    Object.assign(cod, { id: 'loginCodigo', inputmode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, placeholder: '6 cifras' });
+    cod.setAttribute('inputmode', 'numeric');
+    cod.style.cssText = document.getElementById('loginPassword').style.cssText;
+    cod.onkeydown = e => { if (e.key === 'Enter') hacerLogin(); };
+    errEl.parentNode.insertBefore(l, errEl); errEl.parentNode.insertBefore(cod, errEl);
+  }
+  cod.value = ''; errEl.textContent = texto || ''; cod.focus();
+}
+
 // Trabajar sin nube (solo local, como antes)
 function usarSoloLocal() {
   try { localStorage.setItem('mc_modo_local', '1'); } catch(e){}
@@ -1852,8 +1913,13 @@ function iniciarSupabase() {
   // Con la sesión de otra cuenta (cambio cortado a medias) supaSesionActiva() es false
   // y se pide login, que es donde se avisa y se vacían los datos de la cuenta anterior
   if (supaSesionActiva()) {
-    // Ya hay sesión guardada: sincronizar en segundo plano
-    supaCargarTodo();
+    // Ya hay sesión guardada: sincronizar en segundo plano (si falta el código del 2FA, se pide antes)
+    supaFaltaCodigo().then(falta => {
+      if (!falta) { supaCargarTodo(); return; }
+      const ov = document.getElementById('loginOverlay');
+      if (ov) ov.style.display = 'flex';
+      pedirCodigoLogin('Tu cuenta tiene el código en el móvil: escríbelo para seguir.');
+    });
   } else if (!modoLocal) {
     // No hay sesión y no eligió modo local: mostrar login
     const ov = document.getElementById('loginOverlay');
@@ -4295,12 +4361,68 @@ function borrarPIN() {
   msg.style.color='#2E7D6B'; msg.textContent='PIN quitado.';
   setTimeout(()=>msg.textContent='', 2000);
 }
+// ── CÓDIGO EN EL MÓVIL (2FA) ──────────────────────────────────────────────────
+function _cabAuth() { return { apikey: SUPA_KEY, 'Content-Type': 'application/json', Authorization: 'Bearer ' + SUPA_TOKEN }; }
+async function panel2fa() {
+  const caja = document.getElementById('caja2fa');
+  if (!supaSesionActiva()) { caja.innerHTML = '<div style="font-size:12px;color:#DC2626">Primero entra en la nube.</div>'; return; }
+  caja.innerHTML = '<div style="font-size:12px">Mirando…</div>';
+  try {
+    const r = await fetch(SUPA_URL + '/auth/v1/user', { headers: _cabAuth() });
+    const u = await r.json();
+    if (!r.ok) throw new Error(u.msg || 'error ' + r.status);
+    const f = _factor2fa(u);
+    if (f) {
+      caja.innerHTML = '<div style="font-size:13px;margin-bottom:8px">✅ Activado.</div><button class="btn-action-sm" style="background:#FEE2E2;color:#DC2626" onclick="quitar2fa(\'' + f.id + '\')">Quitar el código</button><div id="msg2fa" style="font-size:11px;margin-top:6px"></div>';
+      return;
+    }
+    caja.innerHTML = '<ol style="font-size:12px;margin:0 0 8px 18px;padding:0"><li>Instala Google Authenticator o Microsoft Authenticator en tu móvil.</li><li>Pulsa «Empezar» y escanea el código QR.</li><li>Escribe el código de 6 cifras.</li></ol><button class="btn-action-sm btn-green-sm" onclick="activar2fa()">Empezar</button><div id="msg2fa" style="font-size:11px;margin-top:6px"></div>';
+  } catch(e) { caja.innerHTML = '<div style="font-size:12px;color:#DC2626">No se ha podido consultar (' + String(e.message || e).replace(/[<>&]/g, '') + ').</div>'; }
+}
+async function activar2fa() {
+  const caja = document.getElementById('caja2fa');
+  try {
+    const u = await (await fetch(SUPA_URL + '/auth/v1/user', { headers: _cabAuth() })).json();
+    for (const x of (u.factors || []).filter(x => x.status !== 'verified')) await fetch(SUPA_URL + '/auth/v1/factors/' + x.id, { method: 'DELETE', headers: _cabAuth() });
+    const r = await fetch(SUPA_URL + '/auth/v1/factors', { method: 'POST', headers: _cabAuth(), body: JSON.stringify({ factor_type: 'totp', friendly_name: 'Facturas ' + new Date().toISOString().slice(0, 16) }) });
+    const j = await r.json();
+    if (!r.ok || !j.totp) throw new Error(j.msg || j.message || 'error ' + r.status);
+    caja.innerHTML = '<div style="font-size:12px;margin-bottom:6px">Escanéalo con la app de autenticación («Añadir» › «Escanear código QR»):</div>'
+      + '<div style="background:#fff;padding:8px;border-radius:10px;width:196px"><img id="qr2fa" alt="Código QR" style="width:180px;height:180px;display:block"></div>'
+      + '<div style="font-size:11px;margin:6px 0">Si no puedes escanearlo, escribe esta clave a mano: <code id="sec2fa" style="user-select:all;word-break:break-all"></code></div>'
+      + '<input id="cod2fa" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Código de 6 cifras" style="padding:8px;font-size:15px;width:160px"> '
+      + '<button class="btn-action-sm btn-green-sm" onclick="confirmar2fa(\'' + j.id + '\')">Activar</button><div id="msg2fa" style="font-size:11px;margin-top:6px"></div>';
+    document.getElementById('qr2fa').src = j.totp.qr_code;
+    document.getElementById('sec2fa').textContent = j.totp.secret;
+    document.getElementById('cod2fa').focus();
+  } catch(e) { caja.innerHTML = '<div style="font-size:12px;color:#DC2626">No se ha podido empezar (' + String(e.message || e).replace(/[<>&]/g, '') + ').</div>'; }
+}
+async function confirmar2fa(id) {
+  const msg = document.getElementById('msg2fa'), cod = document.getElementById('cod2fa').value.replace(/\D/g, '');
+  if (cod.length !== 6) { msg.style.color = '#DC2626'; msg.textContent = 'Escribe las 6 cifras.'; return; }
+  msg.style.color = ''; msg.textContent = 'Comprobando…';
+  const r = await _verificarCodigo2fa(SUPA_TOKEN, id, cod).catch(() => ({ ok: false, error: 'No hay conexión a internet.' }));
+  if (!r.ok) { msg.style.color = '#DC2626'; msg.textContent = r.error; return; }
+  SUPA_TOKEN = r.sesion.access_token; SUPA_REFRESH = r.sesion.refresh_token;
+  localStorage.setItem('mc_supa_session', JSON.stringify({ access_token: SUPA_TOKEN, refresh_token: SUPA_REFRESH }));
+  document.getElementById('caja2fa').innerHTML = '<div style="font-size:13px;color:#2E7D6B">✅ Código en el móvil activado. En los demás dispositivos te lo pedirá la próxima vez.</div>';
+}
+async function quitar2fa(id) {
+  if (!confirm('¿Quitar el código en el móvil? Para ver las facturas bastará la contraseña.')) return;
+  const msg = document.getElementById('msg2fa');
+  try {
+    const r = await fetch(SUPA_URL + '/auth/v1/factors/' + id, { method: 'DELETE', headers: _cabAuth() });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'error ' + r.status); }
+    document.getElementById('caja2fa').innerHTML = '<div style="font-size:13px">Código quitado.</div>';
+  } catch(e) { msg.style.color = '#DC2626'; msg.textContent = 'No se ha podido quitar: ' + (e.message || e); }
+}
+
 // Cambiar la contraseña de la cuenta (es la misma cuenta que Libreta y Lotería)
 async function cambiarClaveNube() {
   const a = document.getElementById('cfg_clave_nueva'), b = document.getElementById('cfg_clave_repite'), msg = document.getElementById('claveConfigMsg');
   const mal = t => { msg.style.color='#DC2626'; msg.textContent=t; };
   if (!supaSesionActiva()) return mal('Primero entra en la nube.');
-  if (a.value.length < 8) return mal('Pon al menos 8 letras o números.');
+  if (a.value.length < 10) return mal('Pon al menos 10 letras o números.');
   if (a.value !== b.value) return mal('No coinciden.');
   msg.style.color=''; msg.textContent='Guardando…';
   try {
