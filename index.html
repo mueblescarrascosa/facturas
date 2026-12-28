@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <!-- Solo se carga código de aquí y de los CDN de las librerías, y solo se mandan datos a Supabase -->
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net; connect-src 'self' data: blob: https://ezbzllaowdcouwtretdg.supabase.co https://kseyndjbmkaflpoqitsj.supabase.co wss://ezbzllaowdcouwtretdg.supabase.co https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net; connect-src 'self' data: blob: https://kseyndjbmkaflpoqitsj.supabase.co wss://kseyndjbmkaflpoqitsj.supabase.co https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Muebles Carrascosa · Documentos</title>
@@ -664,7 +664,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </style>
 </head>
 <body>
-<script src="pin.js" data-app="facturas" data-nombre="Facturas" data-sesion="mc_supa_session|mc_modo_local" data-supa="https://ezbzllaowdcouwtretdg.supabase.co" data-anon="sb_publishable_JJZfWMU1LL8oXEgkmoZHvw_qv-SEYZh"></script>
+<script src="pin.js" data-app="facturas" data-nombre="Facturas" data-sesion="mc_supa_session|mc_modo_local" data-supa="https://kseyndjbmkaflpoqitsj.supabase.co" data-anon="sb_publishable_CbwajQX7DgAoK3fV6GVU5g_18CWeqMG"></script>
 
 <!-- PANTALLA DE LOGIN (sincronización en la nube) -->
 <div id="loginOverlay" style="display:none;position:fixed;inset:0;z-index:10000;background:var(--navy);align-items:center;justify-content:center;padding:20px">
@@ -1456,7 +1456,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </div>
 
 <script>
-const APP_VERSION = 'v5.49';
+const APP_VERSION = 'v5.50';
 // Nombre que se muestra cuando la cuenta aún no ha configurado el de su empresa
 const NOMBRE_EMPRESA_GENERICO = 'Tu empresa';
 const LEGAL_DEFAULT = 'De acuerdo con la Ley Orgánica 3/2018 de Protección de Datos Personales, le informamos de que los datos facilitados serán incorporados a un fichero titularidad de la empresa emisora de este documento. Podrá ejercitar sus derechos de acceso, rectificación, supresión y portabilidad dirigiéndose a su domicilio.';
@@ -1468,8 +1468,11 @@ const CONFIG_KEY   = 'mc_config_v1';
 // Tabla propia 'facturas' con columnas: clave (text) + datos (jsonb)
 // Login de email/contraseña compartido. Patrón "la nube manda", con respaldo local.
 // ══════════════════════════════════════════════════════════════════════════════
-const SUPA_URL = "https://ezbzllaowdcouwtretdg.supabase.co";
-const SUPA_KEY = "sb_publishable_JJZfWMU1LL8oXEgkmoZHvw_qv-SEYZh";
+// Base «trabajo» desde el 28/12/2026 (antes, la personal: ezbzllaowdcouwtretdg). Es la misma de Partes.
+const SUPA_URL = "https://kseyndjbmkaflpoqitsj.supabase.co";
+const SUPA_KEY = "sb_publishable_CbwajQX7DgAoK3fV6GVU5g_18CWeqMG";
+// La sesión de la base anterior ya no vale: se olvida una vez y se pide entrar con la cuenta del trabajo
+try { if (localStorage.getItem('mc_base') !== 'trabajo') { localStorage.removeItem('mc_supa_session'); localStorage.setItem('mc_base', 'trabajo'); } } catch(e) {}
 const SUPA_TABLA = "facturas"; // tabla propia de esta app
 let SUPA_TOKEN = null, SUPA_REFRESH = null, SUPA_OK = false;
 
