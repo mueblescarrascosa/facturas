@@ -683,6 +683,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
     </div>
     <div id="loginError" style="font-size:13px;color:#DC2626;min-height:18px;margin-bottom:10px"></div>
     <button onclick="hacerLogin()" id="loginBtn" style="width:100%;padding:13px;font-size:15px;font-weight:600;background:var(--green);color:white;border:none;border-radius:var(--radius);cursor:pointer;font-family:var(--sans)">Entrar</button>
+    <button onclick="entrarConGoogle()" type="button" style="width:100%;padding:12px;font-size:15px;font-weight:600;background:transparent;color:var(--navy);border:1.5px solid var(--border-strong);border-radius:var(--radius);cursor:pointer;font-family:var(--sans);margin-top:10px">Entrar con Google</button>
     <button onclick="usarSoloLocal()" style="width:100%;padding:10px;font-size:13px;background:transparent;color:var(--text-muted);border:none;cursor:pointer;font-family:var(--sans);margin-top:10px">Usar sin sincronizar (solo este dispositivo)</button>
     <div style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:14px;line-height:1.5">Usa el mismo correo y contraseña que en la app de presupuestos.</div>
   </div>
@@ -1456,7 +1457,7 @@ window.addEventListener('load', () => setTimeout(() => cargarLib(LIB_PDF).catch(
 </div>
 
 <script>
-const APP_VERSION = 'v5.50';
+const APP_VERSION = 'v5.51';
 // Nombre que se muestra cuando la cuenta aún no ha configurado el de su empresa
 const NOMBRE_EMPRESA_GENERICO = 'Tu empresa';
 const LEGAL_DEFAULT = 'De acuerdo con la Ley Orgánica 3/2018 de Protección de Datos Personales, le informamos de que los datos facilitados serán incorporados a un fichero titularidad de la empresa emisora de este documento. Podrá ejercitar sus derechos de acceso, rectificación, supresión y portabilidad dirigiéndose a su domicilio.';
@@ -1554,6 +1555,25 @@ function avisarAlmacenamientoLleno(){
         'El documento sigue en pantalla: no cierres la app hasta haberlo guardado.');
 }
 // (el PIN y el borrador quedan locales, no se suben)
+
+// Vuelta de «Entrar con Google»: Supabase deja la sesión en la dirección (#access_token=…).
+// Se guarda como una sesión normal y se limpia la dirección; el código 2FA se pide después (supaFaltaCodigo).
+let _errorGoogle = '';
+(function(){
+  try {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (p.get('access_token') && p.get('refresh_token')) {
+      localStorage.setItem('mc_supa_session', JSON.stringify({ access_token: p.get('access_token'), refresh_token: p.get('refresh_token') }));
+      history.replaceState(null, '', location.pathname + location.search);
+    } else if (p.get('error') || p.get('error_description')) {
+      _errorGoogle = /signup|not allowed/i.test(p.get('error_description') || '') ? 'Esa cuenta de Google no tiene acceso. Elige la cuenta del trabajo.' : 'No se pudo entrar con Google. Inténtalo otra vez.';
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  } catch(e){}
+})();
+function entrarConGoogle() {
+  location.href = SUPA_URL + '/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=' + encodeURIComponent(location.origin + location.pathname);
+}
 
 // Recuperar sesión guardada al cargar
 (function(){
@@ -1923,10 +1943,11 @@ function iniciarSupabase() {
       if (ov) ov.style.display = 'flex';
       pedirCodigoLogin('Tu cuenta tiene el código en el móvil: escríbelo para seguir.');
     });
-  } else if (!modoLocal) {
+  } else if (!modoLocal || _errorGoogle) {
     // No hay sesión y no eligió modo local: mostrar login
     const ov = document.getElementById('loginOverlay');
     if (ov) ov.style.display = 'flex';
+    if (_errorGoogle) { const e = document.getElementById('loginError'); if (e) e.textContent = _errorGoogle; }
   }
   // Si eligió modo local, no hacer nada (funciona como antes)
 }
